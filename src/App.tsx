@@ -314,11 +314,32 @@ function App() {
   const submitAuth = async () => {
     setAuthBusy(true);
     setAuthError('');
+    if (authMode === 'signup') {
+      if (authPassword.length < 8) {
+        setAuthError('Choose a password with at least 8 characters, including letters and numbers.');
+        setAuthBusy(false);
+        return;
+      }
+      if (!/[a-zA-Z]/.test(authPassword) || !/[0-9]/.test(authPassword)) {
+        setAuthError('Your password should include both letters and numbers to make it harder to guess.');
+        setAuthBusy(false);
+        return;
+      }
+    }
     const result = authMode === 'login'
       ? await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword })
       : await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword });
     if (result.error || !result.data.user) {
-      setAuthError('We could not complete that request. Check your details and try again.');
+      const code = (result.error as { code?: string } | null)?.code;
+      if (code === 'weak_password') {
+        setAuthError('That password is too common or has appeared in a known data breach. Please choose a stronger, unique password.');
+      } else if (code === 'user_already_exists' || result.error?.message?.toLowerCase().includes('already')) {
+        setAuthError('An account with that email already exists. Try signing in instead.');
+      } else if (code === 'invalid_credentials' || (authMode === 'login' && result.error)) {
+        setAuthError('The email or password you entered does not match an account. Please check and try again.');
+      } else {
+        setAuthError(result.error?.message ?? 'We could not complete that request. Check your details and try again.');
+      }
       setAuthBusy(false);
       return;
     }
