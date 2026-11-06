@@ -201,6 +201,12 @@ function App() {
   const [authUsername, setAuthUsername] = useState('');
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [authSuccess, setAuthSuccess] = useState('');
+  const [profileCompletionOpen, setProfileCompletionOpen] = useState(false);
+  const [completionName, setCompletionName] = useState('');
+  const [completionUsername, setCompletionUsername] = useState('');
+  const [completionError, setCompletionError] = useState('');
+  const [completionBusy, setCompletionBusy] = useState(false);
   const [profileEditing, setProfileEditing] = useState(false);
   const [profileBio, setProfileBio] = useState('');
   const [savedPostIds, setSavedPostIds] = useState<string[]>([]);
@@ -260,6 +266,7 @@ function App() {
       setFollowingIds((followsData ?? []).map((item) => item.following_id as string));
       setProfile(profileData as Profile | null);
       setProfileBio(profileData?.bio ?? '');
+      if (!profileData) setProfileCompletionOpen(true);
       setSavedPostIds((savedData ?? []).map((item) => item.post_id as string));
       const { data: roleData } = await supabase.from('account_roles').select('user_id, role').eq('user_id', session.user.id).maybeSingle();
       setAccountRole(roleData as AccountRole | null);
@@ -311,9 +318,13 @@ function App() {
     setSaved((current) => current.includes(title) ? current.filter((item) => item !== title) : [...current, title]);
   };
 
+  const normaliseUsername = (raw: string) => raw.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24);
+
   const submitAuth = async () => {
     setAuthBusy(true);
     setAuthError('');
+    setAuthSuccess('');
+
     if (authMode === 'signup') {
       if (authPassword.length < 8) {
         setAuthError('Choose a password with at least 8 characters, including letters and numbers.');
@@ -325,34 +336,115 @@ function App() {
         setAuthBusy(false);
         return;
       }
+      if (!authEmail.trim()) {
+        setAuthError('Please enter your email address.');
+        setAuthBusy(false);
+        return;
+      }
+      if (!authUsername.trim()) {
+        setAuthError('Please choose a username so people can find you on Achlé.');
+        setAuthBusy(false);
+        return;
+      }
     }
-    const result = authMode === 'login'
-      ? await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword })
-      : await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword });
+
+    let result: { error: { code?: string; message?: string } | null; data: { user: { id: string } | null; session: Session | null } };
+    try {
+      result = authMode === 'login'
+        ? await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword })
+        : await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword });
+    } catch {
+      setAuthError('We could not reach the sign-in service. Check your internet connection and try again.');
+      setAuthBusy(false);
+      return;
+    }
+
     if (result.error || !result.data.user) {
-      const code = (result.error as { code?: string } | null)?.code;
+      const code = result.error?.code;
+      const msg = (result.error?.message ?? '').toLowerCase();
       if (code === 'weak_password') {
-        setAuthError('That password is too common or has appeared in a known data breach. Please choose a stronger, unique password.');
-      } else if (code === 'user_already_exists' || result.error?.message?.toLowerCase().includes('already')) {
+        setAuthError('That password has appeared in a known data breach and is not safe to use. Please choose a different, unique password.');
+      } else if (code === 'user_already_exists' || msg.includes('already')) {
         setAuthError('An account with that email already exists. Try signing in instead.');
       } else if (code === 'invalid_credentials' || (authMode === 'login' && result.error)) {
         setAuthError('The email or password you entered does not match an account. Please check and try again.');
+      } else if (msg.includes('rate limit') || msg.includes('too many')) {
+        setAuthError('Too many attempts in a short time. Please wait a moment and try again.');
       } else {
         setAuthError(result.error?.message ?? 'We could not complete that request. Check your details and try again.');
       }
       setAuthBusy(false);
       return;
     }
-    if (authMode === 'signup' && result.data.session) {
-      const safeUsername = authUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24);
-      const { error } = await supabase.from('profiles').insert({ id: result.data.user.id, username: safeUsername || `member_${result.data.user.id.slice(0, 8)}`, display_name: authName.trim() || 'Achlé member' });
-      if (error) setAuthError('Your account was created, but your profile could not be saved yet.');
-    }
-    setAuthBusy(false);
-    if (!result.error) {
-      setAuthOpen(false);
+
+    if (authMode === 'signup' && !result.data.session) {
+      setAuthSuccess('Your account was created. Please confirm your email using the link we sent you, then sign in.');
       setAuthPassword('');
+      setAuthMode('login');
+      setAuthBusy(false);
+      return;
     }
+
+    if (authMode === 'signup' && result.data.session) {
+      const safeUsername = normaliseUsername(authUsername);
+      const username = safeUsername || `member_${result.data.user.id.slice(0, 8)}`;
+      const { error: profileError } = await supabase.from('profiles').upsert(
+        { id: result.data.user.id, username, display_name: authName.trim() || 'Achlé member' },
+        { onConflict: 'id', ignoreDuplicates: false },
+      );
+      if (profileError) {
+        const pMsg = profileError.message.toLowerCase();
+        if (pMsg.includes('username') && pMsg.includes('unique')) {
+          setAuthError('That username is already taken. Please choose a different one to finish setting up your profile.');
+          setProfileCompletionOpen(true);
+          setCompletionName(authName.trim());
+          setCompletionUsername('');
+        } else {
+          setAuthError('Your account was created, but your profile could not be saved yet. You can complete your profile from the account panel.');
+          setProfileCompletionOpen(true);
+          setCompletionName(authName.trim());
+          setCompletionUsername(safeUsername);
+        }
+        setAuthBusy(false);
+        return;
+      }
+    }
+
+    setAuthBusy(false);
+    setAuthOpen(false);
+    setAuthPassword('');
+    setAuthSuccess('');
+  };
+
+  const completeProfile = async () => {
+    if (!session) return;
+    setCompletionBusy(true);
+    setCompletionError('');
+    const safeUsername = normaliseUsername(completionUsername);
+    if (!safeUsername) {
+      setCompletionError('Choose a username with 1–24 letters, numbers, or underscores.');
+      setCompletionBusy(false);
+      return;
+    }
+    const { error } = await supabase.from('profiles').upsert(
+      { id: session.user.id, username: safeUsername, display_name: completionName.trim() || 'Achlé member' },
+      { onConflict: 'id', ignoreDuplicates: false },
+    );
+    if (error) {
+      const pMsg = error.message.toLowerCase();
+      if (pMsg.includes('username') && pMsg.includes('unique')) {
+        setCompletionError('That username is already taken. Please choose a different one.');
+      } else {
+        setCompletionError('Your profile could not be saved yet. Please try again.');
+      }
+      setCompletionBusy(false);
+      return;
+    }
+    const { data } = await supabase.from('profiles').select('id, username, display_name, bio, avatar_url').eq('id', session.user.id).maybeSingle();
+    setProfile(data as Profile | null);
+    setProfileCompletionOpen(false);
+    setCompletionError('');
+    setCompletionBusy(false);
   };
 
   const saveCommunityPost = async (postId: string) => {
@@ -459,6 +551,7 @@ function App() {
   const logout = async () => {
     await supabase.auth.signOut();
     setAuthOpen(false);
+    setProfileCompletionOpen(false);
   };
 
   const changeTheme = (nextTheme: 'daylight' | 'after-hours') => {
@@ -626,7 +719,7 @@ function App() {
 
       <Reveal className="story-section story-section--final"><section id="list" className="border-t border-[#1c1c1a]/20 bg-[#1c1c1a] px-5 py-20 text-[#f5f3ee] md:px-10 md:py-28"><div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-10 md:flex-row md:items-end"><div><p className="eyebrow mb-5 text-[#d7f34a]">For the closet curators</p><h2 className="max-w-[700px] text-5xl font-medium leading-[0.9] tracking-[-0.07em] md:text-8xl">Your pieces<br /><em className="font-serif font-normal">deserve</em> a life.</h2></div><button className="primary-button lime" onClick={() => setAuthOpen(true)}>List an outfit <ArrowUpRight size={16} /></button></div></section></Reveal>
 
-      {authOpen && <div className="account-overlay" role="dialog" aria-modal="true" aria-label={session ? 'Account' : 'Sign in'}><div className="account-panel"><button className="account-close" onClick={() => setAuthOpen(false)} aria-label="Close account"><X size={18} /></button>{session ? <><div className="account-panel__header"><p className="eyebrow">Your Achlé account</p><h2>{profile?.display_name ?? 'Welcome back.'}</h2><p className="text-sm text-[#77726a]">{profile ? `@${profile.username}` : session.user.email}</p></div>{profile ? <div className="account-section"><div className="flex items-center justify-between"><h3>Profile</h3><button className="underline-button" onClick={() => setProfileEditing(!profileEditing)}>{profileEditing ? 'Close' : 'Edit profile'}</button></div>{profileEditing ? <div className="account-form"><textarea value={profileBio} onChange={(event) => setProfileBio(event.target.value)} placeholder="Tell people about your style" rows={3} /><button className="primary-button" onClick={() => void updateProfile()}>Save profile</button></div> : <p className="text-sm leading-6 text-[#5f5b55]">{profile.bio || 'Add a short style bio to your public profile.'}</p>}</div> : <div className="account-section"><h3>Finish your profile</h3><p className="text-sm text-[#77726a]">Your account is ready. Add a profile from the next update to become discoverable.</p></div>}<div className="account-section"><h3>List a rental</h3><div className="account-form"><input value={listingTitle} onChange={(event) => setListingTitle(event.target.value)} placeholder="Listing title" /><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setListingFile(event.target.files?.[0] ?? null)} /><select value={listingCategory} onChange={(event) => setListingCategory(event.target.value)}><option value="clothing">Clothing</option><option value="traditional">Traditional wear</option><option value="accessory">Accessory</option><option value="footwear">Footwear</option><option value="watch">Watch</option><option value="jewellery">Jewellery</option><option value="bag">Bag</option></select><select value={listingCondition} onChange={(event) => setListingCondition(event.target.value)}><option value="new">Condition: New</option><option value="excellent">Condition: Excellent</option><option value="good">Condition: Good</option><option value="fair">Condition: Fair</option><option value="repair_required">Needs repair</option></select><select value={listingFulfilment} onChange={(event) => setListingFulfilment(event.target.value as 'achle_managed' | 'owner_direct')}><option value="achle_managed">Achlé-managed collection & care</option><option value="owner_direct">Owner-managed handover</option></select><input value={listingPrice} onChange={(event) => setListingPrice(event.target.value)} type="number" min="0" placeholder="Daily price in ₹" /><input value={listingMinDays} onChange={(event) => setListingMinDays(event.target.value)} type="number" min="1" max="30" placeholder="Minimum rental days" /><textarea value={listingCareInstructions} onChange={(event) => setListingCareInstructions(event.target.value)} placeholder="Care instructions" rows={2} /><div className="grid grid-cols-2 gap-2"><input value={listingStart} onChange={(event) => setListingStart(event.target.value)} type="date" /><input value={listingEnd} onChange={(event) => setListingEnd(event.target.value)} type="date" /></div>{listingError && <p className="community-error">{listingError}</p>}<button className="primary-button" onClick={() => void createListing()}>Save listing</button></div></div>{myBookings.length > 0 && <div className="account-section"><div className="flex items-center justify-between"><h3>My bookings</h3><button className="underline-button" onClick={openDashboard}><LayoutDashboard size={13} /> Dashboard</button></div><div className="account-bookings">{myBookings.map((booking) => <button className="account-booking" key={booking.id} onClick={() => openTracking(booking.id)}><span><strong>{booking.listing?.title ?? 'Rental'}</strong><small>{booking.start_date} → {booking.end_date}</small></span><span className="status-badge">{booking.workflow_status.replace(/_/g, ' ')}</span></button>)}</div></div>}<button className="secondary-button" onClick={openDashboard}><LayoutDashboard size={15} /> Open dashboard</button><button className="secondary-button" onClick={() => void logout()}>Log out</button></> : <><div className="account-panel__header"><p className="eyebrow">Achlé account</p><h2>{authMode === 'login' ? 'Welcome back.' : 'Join the wardrobe.'}</h2><p className="text-sm text-[#77726a]">Save looks, publish outfits, and list pieces you want to share.</p></div><div className="account-form">{authMode === 'signup' && <><input value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder="Display name" /><input value={authUsername} onChange={(event) => setAuthUsername(event.target.value)} placeholder="Username" /></>}<input value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} type="email" placeholder="Email address" /><input value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} type="password" placeholder="Password" />{authError && <p className="community-error">{authError}</p>}<button className="primary-button" onClick={() => void submitAuth()} disabled={authBusy}>{authBusy ? 'Please wait' : authMode === 'login' ? 'Log in' : 'Create account'}</button></div><button className="account-switch" onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); setAuthError(''); }}>{authMode === 'login' ? 'Need an account? Create one' : 'Already have an account? Log in'}</button></>}</div></div>}
+      {authOpen && <div className="account-overlay" role="dialog" aria-modal="true" aria-label={session ? 'Account' : 'Sign in'}><div className="account-panel"><button className="account-close" onClick={() => setAuthOpen(false)} aria-label="Close account"><X size={18} /></button>{session ? <><div className="account-panel__header"><p className="eyebrow">Your Achlé account</p><h2>{profile?.display_name ?? 'Welcome back.'}</h2><p className="text-sm text-[#77726a]">{profile ? `@${profile.username}` : session.user.email}</p></div>{profile ? <div className="account-section"><div className="flex items-center justify-between"><h3>Profile</h3><button className="underline-button" onClick={() => setProfileEditing(!profileEditing)}>{profileEditing ? 'Close' : 'Edit profile'}</button></div>{profileEditing ? <div className="account-form"><textarea value={profileBio} onChange={(event) => setProfileBio(event.target.value)} placeholder="Tell people about your style" rows={3} /><button className="primary-button" onClick={() => void updateProfile()}>Save profile</button></div> : <p className="text-sm leading-6 text-[#5f5b55]">{profile.bio || 'Add a short style bio to your public profile.'}</p>}</div> : <div className="account-section"><div className="flex items-center justify-between"><h3>Finish your profile</h3></div><p className="text-sm text-[#77726a] mb-3">Your account is ready. Add a username and display name to become discoverable on Achlé.</p><div className="account-form"><input value={completionName} onChange={(event) => setCompletionName(event.target.value)} placeholder="Display name" /><input value={completionUsername} onChange={(event) => setCompletionUsername(event.target.value)} placeholder="Username (letters, numbers, underscores)" />{completionError && <p className="community-error">{completionError}</p>}<button className="primary-button" onClick={() => void completeProfile()} disabled={completionBusy}>{completionBusy ? 'Please wait' : 'Complete profile'}</button></div></div>}<div className="account-section"><h3>List a rental</h3><div className="account-form"><input value={listingTitle} onChange={(event) => setListingTitle(event.target.value)} placeholder="Listing title" /><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setListingFile(event.target.files?.[0] ?? null)} /><select value={listingCategory} onChange={(event) => setListingCategory(event.target.value)}><option value="clothing">Clothing</option><option value="traditional">Traditional wear</option><option value="accessory">Accessory</option><option value="footwear">Footwear</option><option value="watch">Watch</option><option value="jewellery">Jewellery</option><option value="bag">Bag</option></select><select value={listingCondition} onChange={(event) => setListingCondition(event.target.value)}><option value="new">Condition: New</option><option value="excellent">Condition: Excellent</option><option value="good">Condition: Good</option><option value="fair">Condition: Fair</option><option value="repair_required">Needs repair</option></select><select value={listingFulfilment} onChange={(event) => setListingFulfilment(event.target.value as 'achle_managed' | 'owner_direct')}><option value="achle_managed">Achlé-managed collection & care</option><option value="owner_direct">Owner-managed handover</option></select><input value={listingPrice} onChange={(event) => setListingPrice(event.target.value)} type="number" min="0" placeholder="Daily price in ₹" /><input value={listingMinDays} onChange={(event) => setListingMinDays(event.target.value)} type="number" min="1" max="30" placeholder="Minimum rental days" /><textarea value={listingCareInstructions} onChange={(event) => setListingCareInstructions(event.target.value)} placeholder="Care instructions" rows={2} /><div className="grid grid-cols-2 gap-2"><input value={listingStart} onChange={(event) => setListingStart(event.target.value)} type="date" /><input value={listingEnd} onChange={(event) => setListingEnd(event.target.value)} type="date" /></div>{listingError && <p className="community-error">{listingError}</p>}<button className="primary-button" onClick={() => void createListing()}>Save listing</button></div></div>{myBookings.length > 0 && <div className="account-section"><div className="flex items-center justify-between"><h3>My bookings</h3><button className="underline-button" onClick={openDashboard}><LayoutDashboard size={13} /> Dashboard</button></div><div className="account-bookings">{myBookings.map((booking) => <button className="account-booking" key={booking.id} onClick={() => openTracking(booking.id)}><span><strong>{booking.listing?.title ?? 'Rental'}</strong><small>{booking.start_date} → {booking.end_date}</small></span><span className="status-badge">{booking.workflow_status.replace(/_/g, ' ')}</span></button>)}</div></div>}<button className="secondary-button" onClick={openDashboard}><LayoutDashboard size={15} /> Open dashboard</button><button className="secondary-button" onClick={() => void logout()}>Log out</button></> : <><div className="account-panel__header"><p className="eyebrow">Achlé account</p><h2>{authMode === 'login' ? 'Welcome back.' : 'Join the wardrobe.'}</h2><p className="text-sm text-[#77726a]">Save looks, publish outfits, and list pieces you want to share.</p></div><div className="account-form">{authMode === 'signup' && <><input value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder="Display name" /><input value={authUsername} onChange={(event) => setAuthUsername(event.target.value)} placeholder="Username" /></>}<input value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} type="email" placeholder="Email address" /><input value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} type="password" placeholder="Password" />{authError && <p className="community-error">{authError}</p>}{authSuccess && <p className="text-sm text-green-700">{authSuccess}</p>}<button className="primary-button" onClick={() => void submitAuth()} disabled={authBusy}>{authBusy ? 'Please wait' : authMode === 'login' ? 'Log in' : 'Create account'}</button></div><button className="account-switch" onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); setAuthError(''); }}>{authMode === 'login' ? 'Need an account? Create one' : 'Already have an account? Log in'}</button></>}</div></div>}
 
       {appearanceOpen && <div className="appearance-popover" role="dialog" aria-label="Set the mood"><div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-[0.15em]">Set the mood</p><button className="appearance-close" onClick={() => setAppearanceOpen(false)} aria-label="Close appearance chooser"><X size={16} /></button></div><div className="appearance-options"><button className={`appearance-option ${theme === 'daylight' ? 'selected' : ''}`} onClick={() => changeTheme('daylight')}><span className="appearance-preview appearance-preview--daylight"><Sun size={17} /></span><span>Daylight</span></button><button className={`appearance-option ${theme === 'after-hours' ? 'selected' : ''}`} onClick={() => changeTheme('after-hours')}><span className="appearance-preview appearance-preview--after-hours"><Moon size={17} /></span><span>After Hours</span></button></div></div>}
 
