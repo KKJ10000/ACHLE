@@ -341,8 +341,8 @@ function App() {
         setAuthBusy(false);
         return;
       }
-      if (!authUsername.trim()) {
-        setAuthError('Please choose a username so people can find you on Achlé.');
+      if (!normaliseUsername(authUsername)) {
+        setAuthError('Please choose a username with 1–24 letters, numbers, or underscores.');
         setAuthBusy(false);
         return;
       }
@@ -362,7 +362,9 @@ function App() {
     if (result.error || !result.data.user) {
       const code = result.error?.code;
       const msg = (result.error?.message ?? '').toLowerCase();
-      if (code === 'weak_password') {
+      if (!code && (msg.includes('fetch') || msg.includes('network'))) {
+        setAuthError('We could not reach the sign-in service. Check your internet connection and try again.');
+      } else if (code === 'weak_password') {
         setAuthError('That password has appeared in a known data breach and is not safe to use. Please choose a different, unique password.');
       } else if (code === 'user_already_exists' || msg.includes('already')) {
         setAuthError('An account with that email already exists. Try signing in instead.');
@@ -377,6 +379,12 @@ function App() {
       return;
     }
 
+    if (authMode === 'signup' && result.data.user.identities?.length === 0) {
+      setAuthError('An account with that email already exists. Try signing in instead.');
+      setAuthBusy(false);
+      return;
+    }
+
     if (authMode === 'signup' && !result.data.session) {
       setAuthSuccess('Your account was created. Please confirm your email using the link we sent you, then sign in.');
       setAuthPassword('');
@@ -387,24 +395,22 @@ function App() {
 
     if (authMode === 'signup' && result.data.session) {
       const safeUsername = normaliseUsername(authUsername);
-      const username = safeUsername || `member_${result.data.user.id.slice(0, 8)}`;
-      const { error: profileError } = await supabase.from('profiles').upsert(
-        { id: result.data.user.id, username, display_name: authName.trim() || 'Achlé member' },
-        { onConflict: 'id', ignoreDuplicates: false },
+      const { error: profileError } = await supabase.from('profiles').insert(
+        { id: result.data.user.id, username: safeUsername, display_name: authName.trim() || 'Achlé member' },
       );
-      if (profileError) {
-        const pMsg = profileError.message.toLowerCase();
-        if (pMsg.includes('username') && pMsg.includes('unique')) {
-          setAuthError('That username is already taken. Please choose a different one to finish setting up your profile.');
-          setProfileCompletionOpen(true);
-          setCompletionName(authName.trim());
-          setCompletionUsername('');
-        } else {
-          setAuthError('Your account was created, but your profile could not be saved yet. You can complete your profile from the account panel.');
-          setProfileCompletionOpen(true);
-          setCompletionName(authName.trim());
-          setCompletionUsername(safeUsername);
-        }
+      if (profileError && profileError.code !== '23505') {
+        setAuthError('Your account was created, but your profile could not be saved yet. You can complete your profile from the account panel.');
+        setProfileCompletionOpen(true);
+        setCompletionName(authName.trim());
+        setCompletionUsername(safeUsername);
+        setAuthBusy(false);
+        return;
+      }
+      if (profileError && profileError.message.includes('profiles_username_key')) {
+        setAuthError('That username is already taken. Please choose a different one to finish setting up your profile.');
+        setProfileCompletionOpen(true);
+        setCompletionName(authName.trim());
+        setCompletionUsername('');
         setAuthBusy(false);
         return;
       }
@@ -426,17 +432,16 @@ function App() {
       setCompletionBusy(false);
       return;
     }
-    const { error } = await supabase.from('profiles').upsert(
+    const { error } = await supabase.from('profiles').insert(
       { id: session.user.id, username: safeUsername, display_name: completionName.trim() || 'Achlé member' },
-      { onConflict: 'id', ignoreDuplicates: false },
     );
-    if (error) {
-      const pMsg = error.message.toLowerCase();
-      if (pMsg.includes('username') && pMsg.includes('unique')) {
-        setCompletionError('That username is already taken. Please choose a different one.');
-      } else {
-        setCompletionError('Your profile could not be saved yet. Please try again.');
-      }
+    if (error && error.code !== '23505') {
+      setCompletionError('Your profile could not be saved yet. Please try again.');
+      setCompletionBusy(false);
+      return;
+    }
+    if (error && error.message.includes('profiles_username_key')) {
+      setCompletionError('That username is already taken. Please choose a different one.');
       setCompletionBusy(false);
       return;
     }
