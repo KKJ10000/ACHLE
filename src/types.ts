@@ -18,7 +18,77 @@ export type RentalListing = {
   available_from: string;
   available_to: string;
   owner_id?: string;
+  is_demo?: boolean;
 };
+
+export type Closet = 'designer' | 'community' | 'creator' | 'boutique';
+export type ListingGender = 'women' | 'men' | 'unisex';
+export type ListingStatus = 'draft' | 'pending_review' | 'active' | 'paused' | 'rejected';
+export type GarmentType = 'dress' | 'lehenga' | 'saree' | 'sherwani' | 'suit' | 'jacket' | 'kurta' | 'bag' | 'footwear' | 'jewellery' | 'watch' | 'accessory' | 'other';
+
+export type Listing = {
+  id: string;
+  owner_id: string | null;
+  title: string;
+  description: string;
+  category: string;
+  garment_type: GarmentType;
+  closet: Closet;
+  gender: ListingGender;
+  brand: string;
+  location_city: string;
+  occasion: string;
+  size: string;
+  condition: string;
+  daily_price: number;
+  deposit_amount: number;
+  image_url: string;
+  gallery_urls: string[];
+  available_from: string;
+  available_to: string;
+  status: ListingStatus;
+  is_demo: boolean;
+  review_note: string;
+  created_at: string;
+};
+
+export const CLOSET_LABELS: Record<Closet, string> = {
+  designer: 'Designer Closet',
+  community: 'Community Closet',
+  creator: 'Creator Closet',
+  boutique: 'Boutique Closet',
+};
+
+export const CLOSET_DESCRIPTIONS: Record<Closet, string> = {
+  designer: 'Premium Indian designers and exclusive rental collections.',
+  community: 'Pieces lent by individual wardrobe owners, at prices they set.',
+  creator: 'Wardrobes and curated outfits from fashion creators and stylists.',
+  boutique: 'Rental inventory from local boutiques and independent studios.',
+};
+
+export const GARMENT_TYPE_LABELS: Record<GarmentType, string> = {
+  dress: 'Dress',
+  lehenga: 'Lehenga',
+  saree: 'Saree',
+  sherwani: 'Sherwani',
+  suit: 'Suit',
+  jacket: 'Jacket',
+  kurta: 'Kurta',
+  bag: 'Bag',
+  footwear: 'Footwear',
+  jewellery: 'Jewellery',
+  watch: 'Watch',
+  accessory: 'Accessory',
+  other: 'Other',
+};
+
+export const GENDER_LABELS: Record<ListingGender, string> = {
+  women: 'Women',
+  men: 'Men',
+  unisex: 'Unisex',
+};
+
+export const SIZE_OPTIONS = ['XS', 'S', 'M', 'L', 'XL', 'One size'] as const;
 
 export type CommunityPost = {
   id: string;
