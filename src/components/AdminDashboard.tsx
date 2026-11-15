@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import type { Session } from '@supabase/supabase-js';
 import { WORKFLOW_LABELS, type WorkflowStatus } from '@/types';
 import { Eye, Loader2, AlertTriangle } from 'lucide-react';
+import { ListingReviewQueue } from '@/components/ListingReviewQueue';
 
 type AdminBooking = {
   id: string;
@@ -81,6 +82,8 @@ export function AdminDashboard({ session, onTrackBooking }: Props) {
         </div>
       </div>
       {resolveMsg && <p className="community-error">{resolveMsg}</p>}
+
+      <ListingReviewQueue />
 
       {exceptions.length > 0 && (
         <section className="dashboard__section dashboard__section--alert">
