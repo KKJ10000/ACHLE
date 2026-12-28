@@ -6,22 +6,22 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bookmark,
+  CircleUserRound,
+  ChevronDown,
   Heart,
   LayoutDashboard,
   MessageCircle,
   Plus,
   Share2,
   UserPlus,
+  Menu,
   MapPin,
+  Search,
   Sun,
   Moon,
   X,
 } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
 import { CareCycleEditorial } from '@/components/CareCycleEditorial';
-import { PublicRoutes } from '@/components/PublicRoutes';
-import { SiteFooter } from '@/components/SiteFooter';
-import { SiteHeader } from '@/components/SiteHeader';
 import { BookingTracking } from '@/components/BookingTracking';
 import { OwnerDashboard } from '@/components/OwnerDashboard';
 import { OperatorDashboard } from '@/components/OperatorDashboard';
@@ -175,6 +175,9 @@ function Reveal({ children, className = '', delay = 0 }: RevealProps) {
 function App() {
   const [activeFilter, setActiveFilter] = useState('All looks');
   const [saved, setSaved] = useState<string[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [audienceFilter, setAudienceFilter] = useState('All styles');
   const [appearanceOpen, setAppearanceOpen] = useState(false);
@@ -302,12 +305,14 @@ function App() {
   }, []);
 
   const filteredLooks = useMemo(() => {
+    const normalizedSearch = search.toLowerCase().trim();
     return looks.filter((look) => {
       const matchesFilter = activeFilter === 'All looks' || look.category === activeFilter;
       const matchesAudience = audienceFilter === 'All styles' || look.audience === audienceFilter;
-      return matchesFilter && matchesAudience;
+      const matchesSearch = !normalizedSearch || `${look.title} ${look.item} ${look.creator} ${look.audience}`.toLowerCase().includes(normalizedSearch);
+      return matchesFilter && matchesAudience && matchesSearch;
     });
-  }, [activeFilter, audienceFilter]);
+  }, [activeFilter, audienceFilter, search]);
 
   const toggleSaved = (title: string) => {
     setSaved((current) => current.includes(title) ? current.filter((item) => item !== title) : [...current, title]);
@@ -619,9 +624,6 @@ function App() {
     setComposerOpen(false);
   };
 
-  const location = useLocation();
-  const isHome = location.pathname === '/';
-
   const openDashboard = () => { setPage('dashboard'); setAuthOpen(false); };
   const openTracking = (bookingId: string) => { setTrackingBookingId(bookingId); setPage('tracking'); setAuthOpen(false); };
 
@@ -650,10 +652,36 @@ function App() {
   }
 
   return (
-    <main className={`scroll-story theme-${theme} min-h-screen overflow-x-clip bg-[#f5f3ee] text-[#1c1c1a]`}>
+    <main className={`scroll-story theme-${theme} min-h-screen overflow-hidden bg-[#f5f3ee] text-[#1c1c1a]`}>
       <div className="scroll-progress" style={{ width: `${scrollProgress}%` }} />
-      <SiteHeader accountLabel={profile?.display_name ?? 'Account'} onAccountClick={() => setAuthOpen(true)} />
-      {isHome && <>
+      <div className="announcement-strip flex h-9 items-center overflow-hidden border-b border-[#1c1c1a] bg-[#d7f34a] text-[10px] font-bold uppercase tracking-[0.2em]">
+        <div className="ticker flex min-w-max items-center gap-10 whitespace-nowrap">
+          <span>New season, same closet</span><span>•</span><span>Rent locally in Pune</span><span>•</span><span>Wear more. Own less.</span><span>•</span><span>New season, same closet</span><span>•</span><span>Rent locally in Pune</span>
+        </div>
+      </div>
+
+      <header className="relative z-20 mx-auto flex max-w-[1440px] items-center justify-between border-b border-[#1c1c1a]/20 px-5 py-5 md:px-10">
+        <button className="flex items-center gap-2 md:hidden" onClick={() => setMenuOpen(!menuOpen)} aria-label="Open menu">
+          {menuOpen ? <X size={22} /> : <Menu size={22} />}
+        </button>
+        <a href="#top" className="brand-mark absolute left-1/2 -translate-x-1/2 text-xl font-bold tracking-[0.32em] md:static md:translate-x-0">ACHLÉ</a>
+        <nav className={`${menuOpen ? 'flex' : 'hidden'} absolute left-0 right-0 top-[68px] flex-col gap-5 border-b border-[#1c1c1a]/20 bg-[#f5f3ee] px-5 py-6 text-[11px] font-bold uppercase tracking-[0.15em] md:static md:flex md:flex-row md:items-center md:gap-7 md:border-0 md:bg-transparent md:p-0`}>
+          <a className="nav-link active" href="#discover">Discover</a>
+          <a className="nav-link" href="#rent">Rent</a>
+          <a className="nav-link" href="#community">Looks</a>
+          <a className="nav-link" href="#rewear">Rewear</a>
+          <a className="nav-link" href="#list">List an outfit</a>
+        </nav>
+        <div className="ml-auto flex items-center gap-3">
+          <button className="location-button hidden lg:flex" aria-label="Current location"><MapPin size={14} /> Pune <ChevronDown size={13} /></button>
+          <button className="icon-button" onClick={() => setSearchOpen(!searchOpen)} aria-label="Search"><Search size={18} strokeWidth={1.7} /></button>
+          <button className="icon-button hidden sm:block" aria-label="Saved looks"><Bookmark size={18} strokeWidth={1.7} /></button>
+          <button className="profile-button" onClick={() => setAuthOpen(true)} aria-label="Open profile"><CircleUserRound size={19} strokeWidth={1.7} /><span>{profile?.display_name ?? 'Profile'}</span></button>
+        </div>
+      </header>
+
+      {searchOpen && <div className="search-drawer mx-auto flex max-w-[1440px] items-center gap-3 border-b border-[#1c1c1a]/20 px-5 py-4 md:px-10"><Search size={18} /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} className="w-full bg-transparent text-sm outline-none" placeholder="Search looks, pieces or creators" /><button onClick={() => { setSearch(''); setSearchOpen(false); }}><X size={18} /></button></div>}
+
       <section id="top" className="mx-auto grid max-w-[1440px] gap-6 px-5 pb-16 pt-10 md:grid-cols-[0.86fr_1.14fr] md:px-10 md:pb-24 md:pt-16">
         <Reveal className="flex flex-col justify-between py-4 md:py-10">
           <div>
@@ -705,15 +733,11 @@ function App() {
 
       <Reveal className="story-section story-section--final"><section id="list" className="border-t border-[#1c1c1a]/20 bg-[#1c1c1a] px-5 py-20 text-[#f5f3ee] md:px-10 md:py-28"><div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-10 md:flex-row md:items-end"><div><p className="eyebrow mb-5 text-[#d7f34a]">For the closet curators</p><h2 className="max-w-[700px] text-5xl font-medium leading-[0.9] tracking-[-0.07em] md:text-8xl">Your pieces<br /><em className="font-serif font-normal">deserve</em> a life.</h2></div><button className="primary-button lime" onClick={() => setAuthOpen(true)}>List an outfit <ArrowUpRight size={16} /></button></div></section></Reveal>
 
-      </>}
-
-      {!isHome && <PublicRoutes onStartListing={() => setAuthOpen(true)} />}
-
       {authOpen && <div className="account-overlay" role="dialog" aria-modal="true" aria-label={session ? 'Account' : 'Sign in'}><div className="account-panel"><button className="account-close" onClick={() => setAuthOpen(false)} aria-label="Close account"><X size={18} /></button>{session ? <><div className="account-panel__header"><p className="eyebrow">Your Achlé account</p><h2>{profile?.display_name ?? 'Welcome to Achlé.'}</h2><p className="text-sm text-[#77726a]">{profile ? `@${profile.username}` : session.user.email}</p></div>{profile ? <div className="account-section"><div className="flex items-center justify-between"><h3>Profile</h3><button className="underline-button" onClick={() => setProfileEditing(!profileEditing)}>{profileEditing ? 'Close' : 'Edit profile'}</button></div>{profileEditing ? <div className="account-form"><textarea value={profileBio} onChange={(event) => setProfileBio(event.target.value)} placeholder="Tell people about your style" rows={3} /><button className="primary-button" onClick={() => void updateProfile()}>Save profile</button></div> : <p className="text-sm leading-6 text-[#5f5b55]">{profile.bio || 'Add a short style bio to your public profile.'}</p>}</div> : <div className="account-section"><div className="flex items-center justify-between"><h3>Finish your profile</h3></div><p className="text-sm text-[#77726a] mb-3">Your account is ready. Add a username and display name to become discoverable on Achlé.</p><div className="account-form"><input value={completionName} onChange={(event) => setCompletionName(event.target.value)} placeholder="Display name" /><input value={completionUsername} onChange={(event) => setCompletionUsername(event.target.value)} placeholder="Username (letters, numbers, underscores)" />{completionError && <p className="community-error">{completionError}</p>}<button className="primary-button" onClick={() => void completeProfile()} disabled={completionBusy}>{completionBusy ? 'Please wait' : 'Complete profile'}</button></div></div>}<div className="account-section"><h3>List a rental</h3><div className="account-form"><input value={listingTitle} onChange={(event) => setListingTitle(event.target.value)} placeholder="Listing title" /><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setListingFile(event.target.files?.[0] ?? null)} /><select value={listingCategory} onChange={(event) => setListingCategory(event.target.value)}><option value="clothing">Clothing</option><option value="traditional">Traditional wear</option><option value="accessory">Accessory</option><option value="footwear">Footwear</option><option value="watch">Watch</option><option value="jewellery">Jewellery</option><option value="bag">Bag</option></select><select value={listingCondition} onChange={(event) => setListingCondition(event.target.value)}><option value="new">Condition: New</option><option value="excellent">Condition: Excellent</option><option value="good">Condition: Good</option><option value="fair">Condition: Fair</option><option value="repair_required">Needs repair</option></select><select value={listingFulfilment} onChange={(event) => setListingFulfilment(event.target.value as 'achle_managed' | 'owner_direct')}><option value="achle_managed">Achlé-managed collection & care</option><option value="owner_direct">Owner-managed handover</option></select><input value={listingPrice} onChange={(event) => setListingPrice(event.target.value)} type="number" min="0" placeholder="Daily price in ₹" /><input value={listingMinDays} onChange={(event) => setListingMinDays(event.target.value)} type="number" min="1" max="30" placeholder="Minimum rental days" /><textarea value={listingCareInstructions} onChange={(event) => setListingCareInstructions(event.target.value)} placeholder="Care instructions" rows={2} /><div className="grid grid-cols-2 gap-2"><input value={listingStart} onChange={(event) => setListingStart(event.target.value)} type="date" /><input value={listingEnd} onChange={(event) => setListingEnd(event.target.value)} type="date" /></div>{listingError && <p className="community-error">{listingError}</p>}<button className="primary-button" onClick={() => void createListing()}>Save listing</button></div></div>{myBookings.length > 0 && <div className="account-section"><div className="flex items-center justify-between"><h3>My bookings</h3><button className="underline-button" onClick={openDashboard}><LayoutDashboard size={13} /> Dashboard</button></div><div className="account-bookings">{myBookings.map((booking) => <button className="account-booking" key={booking.id} onClick={() => openTracking(booking.id)}><span><strong>{booking.listing?.title ?? 'Rental'}</strong><small>{booking.start_date} → {booking.end_date}</small></span><span className="status-badge">{booking.workflow_status.replace(/_/g, ' ')}</span></button>)}</div></div>}<button className="secondary-button" onClick={openDashboard}><LayoutDashboard size={15} /> Open dashboard</button><button className="secondary-button" onClick={() => void logout()}>Log out</button></> : <><div className="account-panel__header"><p className="eyebrow">Achlé account</p><h2>{authMode === 'login' ? 'Welcome back.' : 'Join the wardrobe.'}</h2><p className="text-sm text-[#77726a]">Save looks, publish outfits, and list pieces you want to share.</p></div><div className="account-form">{authMode === 'signup' && <><input value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder="Display name" /><input value={authUsername} onChange={(event) => setAuthUsername(event.target.value)} placeholder="Username" /></>}<input value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} type="email" placeholder="Email address" /><input value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} type="password" placeholder="Password" />{authError && <p className="community-error">{authError}</p>}{authSuccess && <p className="text-sm text-green-700">{authSuccess}</p>}<button className="primary-button" onClick={() => void submitAuth()} disabled={authBusy}>{authBusy ? 'Please wait' : authMode === 'login' ? 'Log in' : 'Create account'}</button></div><button className="account-switch" onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); setAuthError(''); }}>{authMode === 'login' ? 'Need an account? Create one' : 'Already have an account? Log in'}</button></>}</div></div>}
 
       {appearanceOpen && <div className="appearance-popover" role="dialog" aria-label="Set the mood"><div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-[0.15em]">Set the mood</p><button className="appearance-close" onClick={() => setAppearanceOpen(false)} aria-label="Close appearance chooser"><X size={16} /></button></div><div className="appearance-options"><button className={`appearance-option ${theme === 'daylight' ? 'selected' : ''}`} onClick={() => changeTheme('daylight')}><span className="appearance-preview appearance-preview--daylight"><Sun size={17} /></span><span>Daylight</span></button><button className={`appearance-option ${theme === 'after-hours' ? 'selected' : ''}`} onClick={() => changeTheme('after-hours')}><span className="appearance-preview appearance-preview--after-hours"><Moon size={17} /></span><span>After Hours</span></button></div></div>}
 
-      <SiteFooter onAppearanceClick={() => setAppearanceOpen(!appearanceOpen)} />
+      <footer className="mx-auto flex max-w-[1440px] flex-col gap-8 px-5 py-8 text-[10px] font-bold uppercase tracking-[0.16em] md:flex-row md:items-center md:justify-between md:px-10"><span className="text-lg tracking-[0.25em]">ACHLÉ</span><div className="flex flex-wrap items-center gap-6 text-[#77726a]"><a href="#looks">Instagram</a><a href="#how-it-works">Care guide</a><a href="#list">Support</a><button className="appearance-trigger" onClick={() => setAppearanceOpen(!appearanceOpen)}><Sun size={13} /> Appearance</button><span>© 2026 Achlé</span></div></footer>
     </main>
   );
 }
